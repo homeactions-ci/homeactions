@@ -4,6 +4,11 @@ All notable changes to homeactions are recorded here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-05
+
+### Fixed
+- **Maintenance skipped itself:** run by the runner's own maintenance workflow, `maintenance.sh` counted that job's own `Runner.Worker` as "a job is running", so it always skipped and pruned nothing. It now leaves out any worker that is an ancestor of the script; another running job still makes it skip. Re-render and reinstall the kit (`provision.sh`) after upgrading.
+
 ## [0.1.7] - 2026-11-13
 
 ### Fixed
