@@ -1,6 +1,6 @@
 #!/bin/bash
 # maintenance.sh: weekly upkeep of tenant {{tenant.name}} (schedule "{{maintenance.cron}}"), run AS THE
-# TENANT USER by its timer or by hand. Idempotent, and skipped while a job is running.
+# TENANT USER by its timer or by hand. Idempotent, and skipped while another job is running.
 #   - prunes the package store (pnpm/npm, when the job toolchain in _tool provides them)
 #   - wipes {{derived.tmpDir}}, the runner's _tool, the Playwright browser cache and the XDG cache
 #   - deletes runner _diag files and daemon logs older than {{maintenance.diagRetentionDays}} days
@@ -15,7 +15,20 @@ for f in "$HERE/hooks/lib.sh" "{{derived.hooksDir}}/lib.sh"; do if [ -r "$f" ]; 
 command -v hook_log >/dev/null 2>&1 || { printf '::error::%s maintenance: cannot find tenant.conf and hooks/lib.sh\n' "{{derived.banner}}"; exit 2; }
 [ "$(id -un)" = "$HA_USER" ] || { printf '::error::%s maintenance: run as %s (running as %s)\n' "$HA_BANNER" "$HA_USER" "$(id -un)"; exit 2; }
 
-workers="$(own_processes | awk '$3 ~ /(^|\/)Runner\.Worker$/ { n++ } END { print n + 0 }')"
+# ancestor_pids <pid>: the pid and its parents up to pid 1, one per line. When maintenance is run by the
+# runner's own maintenance job, that job's Runner.Worker is an ancestor of this script; it must not count.
+ancestor_pids() {
+  local p="$1" up n=0
+  while [ "$n" -lt 64 ]; do
+    case "$p" in ''|*[!0-9]*) return 0 ;; esac
+    printf '%s\n' "$p"
+    [ "$p" -gt 1 ] || return 0
+    up="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' \t')"
+    p="$up"; n=$((n + 1))
+  done
+}
+ancestors=" $(ancestor_pids "$$" | tr '\n' ' ')"
+workers="$(own_processes | awk -v anc="$ancestors" '$3 ~ /(^|\/)Runner\.Worker$/ && index(anc, " " $1 " ") == 0 { n++ } END { print n + 0 }')"
 if [ "$workers" -gt 0 ]; then hook_log "maintenance: a job is running; skipped (re-run when idle)"; exit 0; fi
 
 # wipe_contents <dir>: delete what is inside <dir>, only when <dir> is under the tenant home.
