@@ -58,7 +58,7 @@ Runs of closed or merged PRs are not cancelled by GitHub and hold the runner. {{
 
 ## Maintenance
 
-`homeactions-runner-maintenance.yml` runs `{{tenant.rootDir}}/maintenance.sh` on the runner at `{{maintenance.cron}}` (UTC) while jobs are switched to it, and on demand: `gh workflow run homeactions-runner-maintenance.yml`. It prunes the package store, wipes the tool and browser caches, trims `_diag` and logs older than {{maintenance.diagRetentionDays}} days, and fails if the tenant home is over {{maintenance.homeMaxGb}} GB or free disk is under {{diskFloorGb}} GB. It skips itself while a job runs. GitHub may run schedules late or skip them; it is safe to run by hand.
+`homeactions-runner-maintenance.yml` runs `{{tenant.rootDir}}/maintenance.sh` on the runner at `{{maintenance.cron}}` (UTC) while jobs are switched to it, and on demand: `gh workflow run homeactions-runner-maintenance.yml`. It prunes the package store, wipes the tool and browser caches, trims `_diag` and logs older than {{maintenance.diagRetentionDays}} days, and fails if the tenant home is over {{maintenance.homeMaxGb}} GB or free disk is under {{diskFloorGb}} GB. It skips while another job runs (its own job does not count). GitHub may run schedules late or skip them; it is safe to run by hand.
 
 ## Smoke
 
