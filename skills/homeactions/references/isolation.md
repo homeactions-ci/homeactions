@@ -12,7 +12,7 @@ What keeps CI jobs away from the rest of the machine, and what does not. The own
 | **Immutable runner env** | the runner's `.env` and `.path` are root-owned and flagged immutable (`chflags uchg`), so a job cannot redirect the hooks or `PATH` | `chattr +i` | — |
 | **Other people's files** | a deny ACE for the tenant on each other admin's home (`chmod +a "user:<tenant> deny read,list,search,…"`) | home directories `0750`/`0700` and the tenant outside their groups | `host.otherAdmins`, `isolation.forbiddenReadPaths` |
 | **Network** | a pf anchor where **every** rule carries `user <tenant>`: loopback only on the tenant's own ports, DNS, the internet; private ranges and other loopback ports blocked | nftables rules matched on `meta skuid <uid>`, same policy | `isolation.network`, `privateRanges`, `ports[]` |
-| **Checked before every job** | the job-started hook connects to each `probeTargets` entry and fails the job if any is reachable, reads each `forbiddenReadPaths` entry and fails if any is readable, and checks the ports it needs are free | same | `isolation.probeTargets` |
+| **Checked before every job** | the job-started hook connects to each `probeTargets` entry and fails the job if one is reachable (a target that connects is tried 3 more times, 2 s apart: every try must connect to fail the job, otherwise it starts with a warning), reads each `forbiddenReadPaths` entry and fails if any is readable, and checks the ports it needs are free | same | `isolation.probeTargets` |
 | **Clean slate per job** | the job-completed hook wipes the job workspace, kills every process of the tenant UID (services first, gently), and frees the tenant's SysV IPC | same | — |
 | **No indexing storms** | runner, temp and cache directories end in `.noindex` so Spotlight skips them (no `mdutil`, which is machine-wide and needs root) | n/a | — |
 | **Resource caps** | `nice`, open-file limit, CPU caps for builds and test workers, a disk floor, co-tenant yielding | same, plus idle I/O class | `caps.*`, `diskFloorGb`, `cotenant.*` |
@@ -24,6 +24,7 @@ The CI user cannot read your files, reach your local network or your other servi
 ## What is NOT isolated
 
 - **The same kernel.** A kernel or hardware exploit escapes any user boundary. This is not a VM.
+- **The network rules are not airtight.** A job-start probe has been seen to connect once with the rules loaded (cause unknown): a connection got through a rule meant to block it.
 - **CPU, memory and disk are shared.** Caps and yielding reduce contention; they do not remove it. A machine you also work on will feel CI.
 - **The internet.** Jobs can reach the internet (they must, to fetch dependencies). Anything a job can read, it can send out.
 - **The job's GitHub token and any secrets passed to the job.** A PR from anyone with write access runs code that sees them. That is why the default is no secrets on self-hosted (`threat-model.md`).

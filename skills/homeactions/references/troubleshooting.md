@@ -32,6 +32,11 @@ Owner scripts are run **as the owner, without `sudo` in front**: they refuse to 
 - **Fix:** owner reloads the rules: `bash <kit>/provision.sh firewall --dry-run`, then `bash <kit>/provision.sh firewall`. Then the agent runs `bash <kit>/provision.sh verify`.
 - **Who:** owner (reload), agent (verify).
 
+### Warning "network probe: `<tenant>` reached `<host:port>` … time(s), then was refused" (the job continues)
+- **Cause:** not known. The rules refused the target on a later try, so they are loaded, but a connection got through a rule meant to block it first.
+- **Fix:** the agent runs `bash <kit>/provision.sh verify`. If the warning keeps coming back, owner reloads the rules as above; until it stops, do not count on them to keep a job off your network.
+- **Who:** agent (verify), owner (reload).
+
 ### "`<path>` is readable by `<tenant>`"
 - **Cause:** a path from `isolation.forbiddenReadPaths` lost its deny ACE (macOS) or its home permissions (Linux): a new admin account, a migration or restore that reset ACLs, or a home recreated.
 - **Fix:** add the account to the profile if it is new (`host.otherAdmins`), re-render, then owner re-runs `bash <kit>/provision.sh install`.

@@ -392,7 +392,7 @@ describe("identity and wiring checks", () => {
     await new Promise((res) => server.listen(0, "127.0.0.1", res));
     const port = server.address().port;
     try {
-      const open = run(`HA_PROBES="127.0.0.1:${port}" HA_FIREWALL_LABEL=com.example.acme-ci.firewall; id() { echo acme-ci; }; network_probe; echo unreachable`);
+      const open = run(`HA_PROBES="127.0.0.1:${port}" HA_FIREWALL_LABEL=com.example.acme-ci.firewall; id() { echo acme-ci; }; sleep() { :; }; network_probe; echo unreachable`);
       assert.equal(open.status, 1, open.out);
       assert.match(open.stdout, new RegExp(`network isolation is not active: acme-ci reached 127\\.0\\.0\\.1:${port}`));
     } finally {
@@ -400,5 +400,42 @@ describe("identity and wiring checks", () => {
     }
     const closed = run(`HA_PROBES="127.0.0.1:${port}"; network_probe; echo passed`);
     assert.equal(closed.stdout, "passed\n");
+  });
+});
+
+describe("network_probe re-checks a target that connected", () => {
+  // `up` lists the probe_connects calls (counted from 1) that connect; every other call is refused.
+  const probe = (up, probes = "192.0.2.10:22") =>
+    run(
+      `HA_PROBES="${probes}" HA_FIREWALL_LABEL=com.example.acme-ci.firewall; id() { echo acme-ci; }; sleep() { echo "sleep $1"; }
+       calls=0; probe_connects() { calls=$((calls + 1)); echo "probe $1:$2"; case " ${up} " in *" $calls "*) return 0 ;; *) return 1 ;; esac; }
+       network_probe; echo passed`,
+    );
+  const TRY = "probe 192.0.2.10:22";
+  const AGAIN = ["sleep 2", TRY];
+  const warning = (target, times) =>
+    `::warning::homeactions[acme-ci] network probe: acme-ci reached ${target} ${times} time(s), then was refused; the job continues, but a connection got through a rule meant to block it (owner: check the com.example.acme-ci.firewall rules)`;
+  const failure = (target) => `::error::homeactions[acme-ci] network isolation is not active: acme-ci reached ${target} (owner: re-apply the com.example.acme-ci.firewall rules)`;
+
+  test("one connect followed by a refusal passes, with a warning", () => {
+    const r = probe("1");
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(r.stdout.trimEnd().split("\n"), [TRY, ...AGAIN, warning("192.0.2.10:22", 1), "passed"]);
+  });
+  test("a target that connects every time still fails the job", () => {
+    const r = probe("1 2 3 4");
+    assert.equal(r.status, 1, r.out);
+    assert.deepEqual(r.stdout.trimEnd().split("\n"), [TRY, ...AGAIN, ...AGAIN, ...AGAIN, failure("192.0.2.10:22")]);
+  });
+  test("a refusal on the last re-check is still enough to pass, and the warning counts the connects", () => {
+    const r = probe("1 2 3");
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(r.stdout.trimEnd().split("\n"), [TRY, ...AGAIN, ...AGAIN, ...AGAIN, warning("192.0.2.10:22", 3), "passed"]);
+  });
+  test("a one-off on one target does not excuse a later target that is open", () => {
+    const r = probe("1 3 4 5 6", "192.0.2.10:22 192.0.2.10:5432");
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.stdout.includes(warning("192.0.2.10:22", 1)), r.out);
+    assert.ok(r.stdout.endsWith(`${failure("192.0.2.10:5432")}\n`), r.out);
   });
 });
