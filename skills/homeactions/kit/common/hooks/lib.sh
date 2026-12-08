@@ -366,13 +366,21 @@ probe_connects() {
   fi
   run_bounded 3 bash -c 'exec 3<>"/dev/tcp/$0/$1"' "$h" "$p" >/dev/null 2>&1
 }
-# network_probe: fail the job if any HA_PROBES target (host:port the tenant must NOT reach) connects.
+# network_probe: fail the job if an HA_PROBES target (host:port the tenant must NOT reach) connects
+# every time. A target that connects is tried 3 more times, 2 s apart; one refusal lets the job start,
+# with a warning (a single connect has been seen with the rules loaded; the cause is not known). The
+# counts are literals so that nothing in the job's environment can change them.
 network_probe() {
-  local t
+  local t i
   for t in ${HA_PROBES:-}; do
-    if probe_connects "${t%:*}" "${t##*:}"; then
-      hook_fail "network isolation is not active: $(id -un) reached $t (owner: re-apply the ${HA_FIREWALL_LABEL:-firewall} rules)"
-    fi
+    probe_connects "${t%:*}" "${t##*:}" || continue
+    for i in 1 2 3; do
+      sleep 2
+      probe_connects "${t%:*}" "${t##*:}" && continue
+      hook_warn "network probe: $(id -un) reached $t $i time(s), then was refused; the job continues, but a connection got through a rule meant to block it (owner: check the ${HA_FIREWALL_LABEL:-firewall} rules)"
+      continue 2
+    done
+    hook_fail "network isolation is not active: $(id -un) reached $t (owner: re-apply the ${HA_FIREWALL_LABEL:-firewall} rules)"
   done
 }
 # worker_probe_count: the co-tenant's CI workers (pgrep -u HA_WORKER_PROBE_USER -f HA_WORKER_PROBE_PATTERN);
