@@ -4,6 +4,11 @@ All notable changes to homeactions are recorded here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-09
+
+### Changed
+- **Job-start network probe:** a single connect no longer refuses the job. Jobs were being refused this way with the network rules loaded, and passed when re-run; the cause is not known. A probe target that connects is now tried 3 more times, 2 s apart, and the job is refused only if it connects every time. Otherwise the job starts with a warning that names the target. That warning means a connection got through a rule meant to block it, so don't treat the network rules as airtight. Re-render and reinstall the kit (`provision.sh`) after upgrading.
+
 ## [0.1.8] - 2026-12-05
 
 ### Fixed
