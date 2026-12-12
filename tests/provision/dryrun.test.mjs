@@ -83,6 +83,22 @@ for (const f of fixtureNames) {
     }
   });
 
+  test(`${f}: install --dry-run repairs the primary group after creating the user, before the identity check`, () => {
+    const r = renderedFixture(f);
+    if (!isMac(r)) return; // useradd takes --gid and honours it; only sysadminctl was seen to ignore -GID
+    const t = r.profile.tenant;
+    const lines = planFor(f).install.out.split("\n");
+    const create = lines.findIndex((l) => l.startsWith(`+ sudo sysadminctl -addUser ${t.user} `));
+    const repair = lines.findIndex((l) => l === `+ sudo dscl . -create /Users/${t.user} PrimaryGroupID ${t.gid}`);
+    const home = lines.findIndex((l) => l.startsWith("+ sudo createhomedir "));
+    const verify = lines.findIndex((l) => l === `? assert: ${t.user}'s primary group is ${t.group} (${t.gid})`);
+    assert.ok(create >= 0 && repair > create, "PrimaryGroupID is set after sysadminctl -addUser");
+    assert.ok(home > repair, "the repair runs before the home directory is created and chowned");
+    assert.ok(verify > repair, "the repair runs before the primary-group assertion");
+    // the guard is the group itself, not the account's existence, so an existing account is repaired too
+    assert.equal(lines[repair + 1], "    (skipped when: primary_gid_ok)");
+  });
+
   test(`${f}: register --dry-run: env-only token, config.sh flags, root-owned immutable .env/.path, daemon`, () => {
     const r = renderedFixture(f);
     const t = r.profile.tenant;

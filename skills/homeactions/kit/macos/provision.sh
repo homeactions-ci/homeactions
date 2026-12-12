@@ -421,6 +421,9 @@ cmd_install() {
   skip_if user_exists -- priv sysadminctl -addUser "$T_USER" -fullName "homeactions CI runner ${T_NAME}" \
     -UID "$T_UID" -GID "$T_GID" -shell /usr/bin/false -home "$T_HOME" -password -
   check "user ${T_USER} has uid ${T_UID}" ids_free_or_ours
+  # sysadminctl -GID is not honoured on every macOS release (macOS 27 left the account in staff, gid 20).
+  # Set the primary group directly. Outside the user step on purpose: it also repairs an existing account.
+  skip_if primary_gid_ok -- priv dscl . -create "/Users/$T_USER" PrimaryGroupID "$T_GID"
   priv dscl . -create "/Users/$T_USER" IsHidden 1
   skip_if home_exists -- priv createhomedir -c -u "$T_USER"
   priv chown "${T_USER}:${T_GROUP}" "$T_HOME"

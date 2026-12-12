@@ -4,6 +4,9 @@ All notable changes to homeactions are recorded here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Fixed
+- **macOS install:** the CI user's primary group is now set explicitly. On macOS 27 `sysadminctl -addUser` ignored `-GID` and put the account in `staff` (gid 20), so the identity check "primary group is the tenant group" failed, and on a re-run nothing repaired it because the user step is skipped for an existing account. `provision.sh install` now sets `PrimaryGroupID` with `dscl` whenever it is not the tenant gid, before the home directory is created and chowned, so a fresh install gets the right group and an existing account is repaired. Re-render and reinstall the kit (`provision.sh install`) after upgrading.
+
 ## [0.1.9] - 2026-12-09
 
 ### Changed
