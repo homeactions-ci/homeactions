@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { scanText, scanRepo, loadDenylist } from "../../scripts/scan-specifics.mjs";
 
@@ -13,10 +15,17 @@ test("the repository itself is clean", () => {
   assert.deepEqual(scanRepo(ROOT), []);
 });
 
-test("the shipped denylist is hashes only, at least a handful", () => {
-  const set = loadDenylist(ROOT);
-  assert.ok(set.size >= 5);
-  for (const h of set) assert.match(h, /^[0-9a-f]{64}$/);
+test("no term list ships in the repo; terms come from .denylist.local or HOMEACTIONS_DENYLIST only", () => {
+  assert.equal(existsSync(path.join(ROOT, "scripts", "denylist.sha256")), false);
+  const dir = mkdtempSync(path.join(tmpdir(), "denylist-"));
+  try {
+    assert.equal(loadDenylist(dir, {}).size, 0);
+    writeFileSync(path.join(dir, ".denylist.local"), "# comment\nAcmeOne\n");
+    const set = loadDenylist(dir, { HOMEACTIONS_DENYLIST: "acmetwo, AcmeThree\nacmefour" });
+    assert.deepEqual([...set].sort(), ["acmeone", "acmetwo", "acmethree", "acmefour"].map(hash).sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("denylisted tokens are caught in any casing and inside compound words split on punctuation", () => {

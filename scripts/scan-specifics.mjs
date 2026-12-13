@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Fails (exit 1) when anything private could be leaking into this public repo (HMA-010):
-//   - a denylisted token (scripts/denylist.sha256 holds SHA-256 hashes; .denylist.local holds plain terms, gitignored)
+//   - a denylisted token: no term list ships in this repo. Put your own terms, one per line, in .denylist.local (gitignored) or pass them
+//     in the HOMEACTIONS_DENYLIST environment variable (comma or newline separated, for a CI secret)
 //   - a private IPv4 address (RFC 1918, CGNAT, link-local) that is not a CIDR range (10.0.0.0/8 in a rule is fine)
 //   - an email address other than @example.* / noreply addresses
 //   - token-shaped strings (GitHub, Anthropic, AWS, Slack keys, private keys, Actions runner registration tokens)
@@ -16,12 +17,12 @@ const BINARY = /\.(png|jpe?g|gif|ico|pdf|zip|gz|tgz|woff2?)$/i;
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
-export function loadDenylist(root) {
+export function loadDenylist(root, env = process.env) {
   const hashes = new Set();
-  const file = path.join(root, "scripts", "denylist.sha256");
-  if (existsSync(file)) for (const l of readFileSync(file, "utf8").split("\n")) if (/^[0-9a-f]{64}$/.test(l.trim())) hashes.add(l.trim());
+  const add = (term) => { const t = term.trim().toLowerCase(); if (t && !t.startsWith("#")) hashes.add(sha(t)); };
   const local = path.join(root, ".denylist.local");
-  if (existsSync(local)) for (const l of readFileSync(local, "utf8").split("\n")) if (l.trim() && !l.startsWith("#")) hashes.add(sha(l.trim().toLowerCase()));
+  if (existsSync(local)) for (const l of readFileSync(local, "utf8").split("\n")) add(l);
+  for (const t of (env.HOMEACTIONS_DENYLIST ?? "").split(/[,\n]/)) add(t);
   return hashes;
 }
 
@@ -66,7 +67,6 @@ export function scanRepo(root) {
   const denylist = loadDenylist(root);
   const results = [];
   for (const rel of walk(root, root).sort()) {
-    if (rel === path.join("scripts", "denylist.sha256")) continue;
     for (const f of scanText(readFileSync(path.join(root, rel), "utf8"), denylist)) results.push({ file: rel, ...f });
   }
   return results;

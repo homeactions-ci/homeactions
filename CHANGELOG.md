@@ -4,6 +4,9 @@ All notable changes to homeactions are recorded here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Changed
+- **Specifics scanner:** the repository no longer ships a term list, not even as hashes (short terms can be recovered from hashes). Put your own terms, one per line, in `.denylist.local` (gitignored), or pass them in the `HOMEACTIONS_DENYLIST` environment variable (comma or newline separated, for a CI secret). The pattern checks (private addresses, emails, token shapes) are unchanged.
+
 ## [0.1.10] - 2026-12-13
 
 ### Fixed

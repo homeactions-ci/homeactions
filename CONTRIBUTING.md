@@ -34,7 +34,7 @@ CI runs the same on GitHub-hosted `ubuntu-latest` and `macos-latest` only. This 
 
 ## Rules
 
-- **No specifics.** No names of real people, companies, projects, hosts, accounts, repositories, labels or IP addresses anywhere: code, tests, fixtures, docs, commit messages. Use `example`, `acme`, `example-org`, `buildbox`. `scripts/scan-specifics.mjs` fails CI on denylisted terms (stored as hashes), private IPv4 addresses, non-example emails and token-shaped strings. Keep your own extra terms in `.denylist.local` (git-ignored).
+- **No specifics.** No names of real people, companies, projects, hosts, accounts, repositories, labels or IP addresses anywhere: code, tests, fixtures, docs, commit messages. Use `example`, `acme`, `example-org`, `buildbox`. `scripts/scan-specifics.mjs` fails CI on private IPv4 addresses, non-example emails and token-shaped strings. It also fails on any term you list in `.denylist.local` (ignored by source control) or in the `HOMEACTIONS_DENYLIST` variable; no term list is committed.
 - **The agent never runs privileged commands.** Anything that needs root goes into `provision.sh` / `uninstall.sh` with `--dry-run`, idempotence, and the refusals in the contract. If you add a privileged command, add it to the guard (`hooks/guard-privileged.awk`) and a deny fixture plus an allow look-alike to `tests/agent/guard.test.mjs`.
 - **No tokens in chat, argv or files.** Hidden prompts only.
 - **Unreadable is not absent.** Every check reports `unreadable` distinctly.
