@@ -10,7 +10,16 @@ Who does what: privileged steps (anything with `sudo`) are for {{roles.machineAd
 - One PR only: add the label `{{workflows.hostedLabel}}`, then push a commit (or re-run).
 - Jobs already queued for the runner stay queued after the switch: cancel and re-run them.
 
-## Hook messages: `{{derived.banner}} …`
+{{#if derived.hasOverflow}}## Overflow runner (not part of this kit)
+
+These jobs may also run on another self-hosted runner: `{{join derived.overflowJobs "`, `"}}`. Their `runs-on` names only `{{join derived.overflowLabels ", "}}`, so any free runner registered to this repository with those labels takes them, this one included. Every other job still needs the full label set above.
+
+homeactions does not install, isolate, update or watch that other runner: the hooks, network rules, maintenance and smoke checks in this runbook cover `{{tenant.runnerName}}` only. Whoever set the other runner up owns its isolation. The jobs listed here pass the same placement checks as every job (no `secrets.` under secretsPolicy `none`, no `services:`, no `sudo`), because they can still land on this machine.
+
+- The fallback switch above moves these jobs to GitHub-hosted runners too.
+- To stop the overflow: remove the other runner in the repository's Settings → Actions → Runners, or delete `workflows.overflow` from `.homeactions/profile.json`, re-render and change the jobs back to the main expression.
+
+{{/if}}## Hook messages: `{{derived.banner}} …`
 
 Every job prints a banner at "Set up runner" (`{{derived.banner}} job-started v<N> OK …`) and a summary at the end (`job-completed v<N>: reaped …, wiped …, pressure …, swap … MB`). A line starting `::error::{{derived.banner}}` failed the job **before any step ran**: nothing of your code executed.
 
