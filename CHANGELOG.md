@@ -4,6 +4,11 @@ All notable changes to homeactions are recorded here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-18
+
+### Added
+- **Overflow runner:** the optional profile field `workflows.overflow` (`sharedLabels`, `jobs`) lets the listed jobs also run on a second self-hosted runner that homeactions does not install, for example an on-demand cloud machine that starts when jobs queue. Those jobs use a second switch expression whose labels are only `self-hosted` plus the shared tenant labels; every other job keeps the host's full label set. The generated placement test checks both expressions and that every overflow job exists, and the runbook gets an "Overflow runner" section. Without the field nothing changes.
+
 ### Changed
 - **Specifics scanner:** the repository no longer ships a term list, not even as hashes (short terms can be recovered from hashes). Put your own terms, one per line, in `.denylist.local` (gitignored), or pass them in the `HOMEACTIONS_DENYLIST` environment variable (comma or newline separated, for a CI secret). The pattern checks (private addresses, emails, token shapes) are unchanged.
 
