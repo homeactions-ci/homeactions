@@ -146,6 +146,36 @@ test("derive: the runs-on expression honours the fallback variable and both labe
   assert.equal(d.banner, `homeactions[${p.tenant.name}]`);
 });
 
+test("derive: workflows.overflow gives its jobs a second switch expression with self-hosted + the shared labels only", () => {
+  const p = structuredClone(load(fixtures[0]));
+  const none = derive(p);
+  assert.equal(none.hasOverflow, false);
+  assert.equal(none.overflowRunsOnExpression, "");
+  assert.deepEqual(none.overflowJobs, []);
+  p.workflows.overflow = { sharedLabels: [p.tenant.runnerLabels[0]], jobs: ["ci.yml#test"] };
+  const d = derive(p);
+  assert.equal(d.hasOverflow, true);
+  assert.deepEqual(d.overflowLabels, ["self-hosted", p.tenant.runnerLabels[0]]);
+  assert.deepEqual(d.overflowJobs, ["ci.yml#test"]);
+  assert.equal(d.overflowRunsOnExpression, d.runsOnExpression.replace(d.selfLabelsJson, JSON.stringify(d.overflowLabels)));
+  assert.equal(d.runsOnExpression, none.runsOnExpression, "the main expression is unchanged");
+  assert.deepEqual(semanticProblems(p), []);
+});
+
+test("semantic rules: overflow shared labels must be tenant labels; an overflow job cannot also be hosted-only or listed twice", () => {
+  const base = load(fixtures[0]);
+  const cases = [
+    [(p) => (p.workflows.overflow = { sharedLabels: ["not-a-tenant-label"], jobs: ["ci.yml#test"] }), /not one of tenant\.runnerLabels/],
+    [(p) => (p.workflows.hostedOnlyJobs = ["ci.yml#test"]) && (p.workflows.overflow = { sharedLabels: [p.tenant.runnerLabels[0]], jobs: ["ci.yml#test"] }), /also in hostedOnlyJobs/],
+    [(p) => (p.workflows.overflow = { sharedLabels: [p.tenant.runnerLabels[0]], jobs: ["ci.yml#test", "ci.yml#test"] }), /duplicates/],
+  ];
+  for (const [mutate, re] of cases) {
+    const p = structuredClone(base);
+    mutate(p);
+    assert.match(semanticProblems(p).join("\n"), re);
+  }
+});
+
 test("template engine: values, join, json, if/else, unless, each, nesting; unknown paths throw; GitHub ${{ }} is untouched", () => {
   const ctx = { a: { b: "x", list: ["p", "q"], empty: [], none: "none", obj: { k: 1 } }, items: [{ n: 1 }, { n: 2 }] };
   assert.equal(render("{{a.b}}-{{join a.list \"+\"}}-{{json a.obj}}", ctx), 'x-p+q-{"k":1}');

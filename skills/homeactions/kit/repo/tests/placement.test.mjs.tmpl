@@ -2,7 +2,8 @@
 //   node --test .homeactions/tests/placement.test.mjs
 // It reads every workflow in .github/workflows and checks, for each job:
 //   - runs-on is the homeactions switch expression, or the job is listed in workflows.hostedOnlyJobs of
-//     .homeactions/profile.json, or it is one of the kit's own workflows with its fixed runs-on;
+//     .homeactions/profile.json, or it is one of the kit's own workflows with its fixed runs-on; a job listed in
+//     workflows.overflow.jobs must use the overflow switch expression instead (self-hosted + the shared labels only);
 //   - jobs able to run self-hosted: no `secrets.` (secretsPolicy "none"), no `services:` / `container:`,
 //     no `sudo `, no actions/cache or setup-* `cache:` unless gated by runner.environment == 'github-hosted' (in `if:` or in the `cache:` expression);
 //   - every job has timeout-minutes (reusable-workflow callers cannot, and are skipped).
@@ -479,6 +480,9 @@ const RUNS_ON = {{json derived.runsOnExpression}};
 const SELF_LABELS = {{json derived.selfLabels}};
 const TENANT = {{json tenant.name}};
 const HOSTED_ONLY = new Set({{json workflows.hostedOnlyJobs}});
+// workflows.overflow.jobs: another runner carrying the shared labels may take these too (empty when unset).
+const OVERFLOW_RUNS_ON = {{json derived.overflowRunsOnExpression}};
+const OVERFLOW = new Set({{json derived.overflowJobs}});
 const SECRETS_POLICY = {{json secretsPolicy}};
 
 // The kit's own workflows keep fixed placements. A GitHub expression opener is assembled from parts so the
@@ -548,10 +552,12 @@ for (const file of files) {
     const kit = KIT_JOBS.get(key);
     const runsOn = def["runs-on"];
     const hostedOnly = HOSTED_ONLY.has(key);
+    const overflow = OVERFLOW.has(key);
     const selfCapable = kit ? kit.self : !hostedOnly;
     test(`${key}: runs-on`, () => {
       if (kit) assert.deepEqual(runsOn, kit.runsOn, `${key} must keep the kit's runs-on`);
       else if (hostedOnly) assert.ok(!JSON.stringify(runsOn ?? "").includes("self-hosted"), `${key} is hosted-only in the profile but names self-hosted`);
+      else if (overflow) assert.equal(runsOn, OVERFLOW_RUNS_ON, `${key} is listed in workflows.overflow.jobs, so it must use the overflow runs-on expression`);
       else assert.equal(runsOn, RUNS_ON, `${key} must use the homeactions runs-on expression, or be added to workflows.hostedOnlyJobs in .homeactions/profile.json (then re-render)`);
     });
     test(`${key}: timeout-minutes`, () => {
@@ -564,3 +570,16 @@ for (const file of files) {
     }
   }
 }
+
+test("every job listed in workflows.overflow.jobs exists", () => {
+  const seen = new Set();
+  for (const file of files) {
+    try {
+      const doc = parse(readFileSync(path.join(WF_DIR, file), "utf8")) ?? {};
+      for (const id of Object.keys(doc.jobs ?? {})) seen.add(`${file}#${id}`);
+    } catch {
+      // a file that does not parse already fails its own test above
+    }
+  }
+  assert.deepEqual([...OVERFLOW].filter((k) => !seen.has(k)), [], "an overflow job was renamed or removed: update workflows.overflow.jobs and re-render");
+});

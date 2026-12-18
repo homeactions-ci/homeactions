@@ -237,6 +237,64 @@ for (const [label, opts, re] of [
   });
 }
 
+// workflows.overflow: a job a second runner (not installed by the kit) may also take.
+function withOverflow(p, jobs = ["ci.yml#test"]) {
+  const q = structuredClone(p);
+  q.workflows.overflow = { sharedLabels: [q.tenant.runnerLabels[0]], jobs };
+  return q;
+}
+
+function makeOverflowRepo(ciText) {
+  const dir = mkdtempSync(path.join(tmpdir(), "ha-placement-"));
+  const p = withOverflow(loadProfile("dedicated-mac"));
+  renderRepo(p, dir);
+  const repo = path.join(dir, "repo");
+  writeFileSync(path.join(repo, ".github", "workflows", "ci.yml"), ciText(derive(p)));
+  return { dir, repo, d: derive(p) };
+}
+
+test("rendered placement test: green when an overflow job uses the overflow expression", () => {
+  const { dir, repo, d } = makeOverflowRepo((d) => ciYaml({ runsOnExpression: d.overflowRunsOnExpression }));
+  try {
+    assert.ok(!d.overflowRunsOnExpression.includes("macOS"), d.overflowRunsOnExpression);
+    const r = runPlacement(repo);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /ci\.yml\\?#test: safe to run self-hosted/);
+    assert.match(r.out, /every job listed in workflows\.overflow\.jobs exists/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const [label, ciText, re] of [
+  ["an overflow job left on the main expression", (d) => ciYaml(d), /must use the overflow runs-on expression/],
+  ["a main job moved to the overflow expression", (d) => ciYaml({ runsOnExpression: d.overflowRunsOnExpression }, { extraJob: `  lint:\n    runs-on: ${d.overflowRunsOnExpression}\n    timeout-minutes: 5\n    steps:\n      - run: echo\n` }), /lint: runs-on[\s\S]*must use the homeactions runs-on expression/],
+  ["an overflow job that uses secrets", (d) => ciYaml({ runsOnExpression: d.overflowRunsOnExpression }, { secret: true }), /uses `secrets\.` but secretsPolicy is none/],
+  ["an overflow job that no longer exists", (d) => ciYaml(d).replace(/^  test:/m, "  unit:"), /an overflow job was renamed or removed/],
+]) {
+  test(`rendered placement test: red on ${label}`, () => {
+    const { dir, repo } = makeOverflowRepo(ciText);
+    try {
+      const r = runPlacement(repo);
+      assert.notEqual(r.status, 0, r.out);
+      assert.match(r.out, re);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test("runbook: the overflow section appears only with workflows.overflow, naming the jobs and the shared labels", () => {
+  const plain = renderRepo(loadProfile("dedicated-mac"))["repo/.homeactions/RUNBOOK.md"];
+  assert.doesNotMatch(plain, /Overflow runner/);
+  const p = withOverflow(loadProfile("dedicated-mac"));
+  const rb = renderRepo(p)["repo/.homeactions/RUNBOOK.md"];
+  assert.match(rb, /## Overflow runner \(not part of this kit\)/);
+  assert.ok(rb.includes("`ci.yml#test`"), rb);
+  assert.ok(rb.includes(`self-hosted, ${p.tenant.runnerLabels[0]}`), rb);
+  assert.equal(leftoverTags(rb), 0);
+});
+
 test("rendered placement test: red when the kit's smoke workflow was edited off its runs-on", () => {
   const d = derive(loadProfile("dedicated-mac"));
   const { dir, repo } = makeRepo("dedicated-mac", { "ci.yml": ciYaml(d) });

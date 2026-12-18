@@ -87,7 +87,11 @@ For c), ask them to add a `Host` entry to `~/.ssh/config` themselves and tell yo
 
 Jobs the audit marks I2 (tiny, needs secrets, needs an OS the host lacks, release jobs) stay hosted, with the reason shown. The watchdog and the closed-PR reaper never run on the machine they watch.
 
-**Fills:** `workflows.hostedOnlyJobs` (`<file>.yml#<job>`), `workflows.fallbackVariable` (default `<REPO>_CI_RUNNER`, uppercased, `-` → `_`), `workflows.selfValue` (default `self`), `workflows.selfLabel` (default `ci:self`), `workflows.hostedLabel` (default `ci:hosted`), `optimizations[]` (the selected audit ids with their targets: code/budget → `optimise-pr`, infrastructure → `runner-pr`, owner UI items such as B5 → `owner-checklist`).
+Ask only when the user brings up a second machine for busy times (for example an on-demand cloud runner); otherwise leave `workflows.overflow` out:
+
+5. "Which jobs may that other runner also take?" (multi-select from the jobs chosen in question 3) — default: none. Say plainly that homeactions does not install, isolate or watch that runner, and that those jobs will name only `self-hosted` plus the shared tenant label, so the other runner must carry that label and nothing else may.
+
+**Fills:** `workflows.overflow` (`sharedLabels`: the tenant label(s) both runners carry, from `tenant.runnerLabels`; `jobs`: the answer to question 5), `workflows.hostedOnlyJobs` (`<file>.yml#<job>`), `workflows.fallbackVariable` (default `<REPO>_CI_RUNNER`, uppercased, `-` → `_`), `workflows.selfValue` (default `self`), `workflows.selfLabel` (default `ci:self`), `workflows.hostedLabel` (default `ci:hosted`), `optimizations[]` (the selected audit ids with their targets: code/budget → `optimise-pr`, infrastructure → `runner-pr`, owner UI items such as B5 → `owner-checklist`).
 
 **Measured, never asked:** `runner.version` and `runner.sha256.*` from the latest `actions/runner` release: `gh api repos/actions/runner/releases/latest --jq '.tag_name, .body'` (the release notes carry the SHA-256 of every tarball). Pin the exact version.
 

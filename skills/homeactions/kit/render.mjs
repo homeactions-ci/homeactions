@@ -44,10 +44,15 @@ export function derive(profile) {
   const labels = ["self-hosted", mac ? "macOS" : "Linux", profile.host.arch === "arm64" ? "ARM64" : "X64", ...t.runnerLabels];
   const w = profile.workflows;
   const labelsJson = JSON.stringify(labels);
-  const runsOnExpression =
+  const switchExpression = (json) =>
     `\${{ ((vars.${w.fallbackVariable} == '${w.selfValue}' || contains(github.event.pull_request.labels.*.name, '${w.selfLabel}'))` +
     ` && !contains(github.event.pull_request.labels.*.name, '${w.hostedLabel}'))` +
-    ` && fromJSON('${labelsJson}') || 'ubuntu-latest' }}`;
+    ` && fromJSON('${json}') || 'ubuntu-latest' }}`;
+  const runsOnExpression = switchExpression(labelsJson);
+  // workflows.overflow: the listed jobs name only self-hosted + the shared labels, so a second runner the kit does
+  // not install (one carrying those labels) can take them too. Every other job keeps the full label set above.
+  const overflowLabels = w.overflow ? ["self-hosted", ...w.overflow.sharedLabels] : [];
+  const overflowRunsOnExpression = w.overflow ? switchExpression(JSON.stringify(overflowLabels)) : "";
   const svc = (kind) => profile.services.find((s) => s.kind === kind) ?? null;
   const pg = svc("postgres");
   const redis = svc("redis");
@@ -78,6 +83,10 @@ export function derive(profile) {
     selfLabels: labels,
     selfLabelsJson: labelsJson,
     runsOnExpression,
+    hasOverflow: Boolean(w.overflow),
+    overflowLabels,
+    overflowRunsOnExpression,
+    overflowJobs: w.overflow?.jobs ?? [],
     portsSpace: profile.ports.join(" "),
     portsComma: profile.ports.join(", "),
     probesSpace: profile.isolation.probeTargets.join(" "),
@@ -130,6 +139,12 @@ export function semanticProblems(p) {
   if (c.mode === "command" && !c.command) out.push("cotenant.mode command needs command");
   if (p.tenant.user === "root" || p.tenant.uid === 0) out.push("tenant.user must never be root");
   if (p.isolation.network && p.isolation.privateRanges.length === 0) out.push("isolation.network is on but privateRanges is empty");
+  const o = p.workflows.overflow;
+  if (o) {
+    for (const l of o.sharedLabels) if (!p.tenant.runnerLabels.includes(l)) out.push(`workflows.overflow.sharedLabels: "${l}" is not one of tenant.runnerLabels (the shared labels must keep this host eligible)`);
+    for (const j of o.jobs) if (p.workflows.hostedOnlyJobs.includes(j)) out.push(`workflows.overflow.jobs: ${j} is also in hostedOnlyJobs`);
+    if (new Set(o.jobs).size !== o.jobs.length) out.push("workflows.overflow.jobs has duplicates");
+  }
   return out;
 }
 

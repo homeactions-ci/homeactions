@@ -79,7 +79,17 @@
         "selfValue": { "type": "string", "pattern": "^[a-z0-9-]{2,30}$" },
         "selfLabel": { "type": "string", "pattern": "^[a-z0-9:._-]{2,40}$", "description": "PR label forcing self-hosted." },
         "hostedLabel": { "type": "string", "pattern": "^[a-z0-9:._-]{2,40}$", "description": "PR label forcing GitHub-hosted." },
-        "hostedOnlyJobs": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+\\.ya?ml#[A-Za-z0-9_-]+$" } }
+        "hostedOnlyJobs": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+\\.ya?ml#[A-Za-z0-9_-]+$" } },
+        "overflow": {
+          "description": "Optional. Jobs that another self-hosted runner may also take, one this kit does not install, isolate or watch (for example an on-demand cloud machine that starts when jobs queue). Their runs-on names only `self-hosted` plus sharedLabels, so whichever runner carrying those labels is free takes the job; every other job keeps this host's full label set. The fallback switch moves these jobs to GitHub-hosted runners like any other.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sharedLabels", "jobs"],
+          "properties": {
+            "sharedLabels": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,40}$" }, "description": "Labels both runners carry; each must be one of tenant.runnerLabels." },
+            "jobs": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+\\.ya?ml#[A-Za-z0-9_-]+$" } }
+          }
+        }
       }
     },
     "stack": {
