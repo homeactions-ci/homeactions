@@ -155,6 +155,12 @@ Owner scripts are run **as the owner, without `sudo` in front**: they refuse to 
 - **Fix:** lower `caps.jestMaxWorkers` / `playwrightWorkers` / `nextBuildCpus`, set `cotenant.swapYieldMb`, re-render. Pin the exact runtime patch version (a floating major can pull a release with a different memory profile).
 - **Who:** agent (profile + PR).
 
+### Checkout downloads the whole repository on every job
+- **You see:** the checkout step of a job with `fetch-depth: 0` takes as long as a fresh clone, every time, and gets slower as the repository grows.
+- **Cause:** the workspace is wiped after every job, so the checkout starts from nothing.
+- **Fix:** set `"gitCache": true` in the profile, re-render and reinstall the kit. The first job with full history fills the cache (its summary says `git cache stored`); later jobs say `git cache seeded` at "Set up runner" and fetch only what is new. It needs `actions/checkout` on the workspace root over HTTPS with `clean` left on; any other checkout simply runs as before. To start over, delete `<tenant home>/cache*/git` while no job runs.
+- **Who:** agent (profile + PR), owner (reinstall).
+
 ### Stale build output between jobs
 - **You see:** a job serves half-old assets or manifests (`.next`, `.turbo`, `dist`) or installs into a broken `node_modules`.
 - **Cause:** the job workspace was not wiped (the job-completed hook did not run).

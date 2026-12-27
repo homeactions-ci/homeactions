@@ -2,7 +2,7 @@
 # ACTIONS_RUNNER_HOOK_JOB_STARTED for runner {{tenant.runnerName}} (tenant {{tenant.name}}). Root-owned
 # and outside the runner directory, so no job can edit or skip it. A non-zero exit fails the job
 # before any step runs. The step order is pinned by tests: identity, wiring, isolation, co-tenant
-# readability, leftovers, ports, disk, yield, banner.
+# readability, leftovers, ports, disk, yield, git cache, banner.
 set +e; set -u -o pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 . "{{derived.confFile}}" || { printf '::error::%s cannot read %s\n' "{{derived.banner}}" "{{derived.confFile}}"; exit 1; }
@@ -50,9 +50,15 @@ fi
 # 8. read-only, bounded, fail-open yield (co-tenant hold, memory pressure, swap)
 run_yield
 
-# 9. banner
+# 9. git cache: after the yield, so the cache is read when the job is about to use it
+ws="${GITHUB_WORKSPACE:-}"
+if [ -z "$ws" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then ws="$HA_WORK_DIR/${GITHUB_REPOSITORY##*/}/${GITHUB_REPOSITORY##*/}"; fi
+seeded="$(git_cache_seed "$ws" "${GITHUB_SERVER_URL:-}" "${GITHUB_REPOSITORY:-}")"
+
+# 10. banner
 swap="$(swap_used_mb)"; [ -n "$swap" ] || swap=unknown
 banner="job-started v$HOOK_VERSION OK: reaped ${REAPED:-0}, yielded ${YIELD_WAITED}s${YIELD_FIRST_REASON:+ to $YIELD_FIRST_REASON}, free $(( free_kb / 1048576 )) GB, swap $swap MB, pressure $(memory_pressure_level), load $(load1)"
 if [ -n "$HA_WORKER_PROBE_USER" ]; then banner="$banner, cotenant-workers $(worker_probe_count)"; fi
+if [ "$HA_GIT_CACHE" = 1 ]; then banner="$banner, git cache ${seeded:-not used}"; fi
 hook_log "$banner"
 exit 0

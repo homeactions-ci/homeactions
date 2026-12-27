@@ -113,6 +113,7 @@ export function derive(profile) {
     cotenantMarkerDir: profile.cotenant.mode === "marker-dir",
     cotenantCommand: profile.cotenant.mode === "command",
     swapYieldMb: profile.cotenant.swapYieldMb ?? 0,
+    gitCache: profile.gitCache === true,
     hasWorkerProbe: Boolean(profile.cotenant.workerProbe),
   };
 }

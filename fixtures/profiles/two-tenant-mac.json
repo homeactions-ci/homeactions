@@ -130,6 +130,7 @@
     }
   },
   "diskFloorGb": 25,
+  "gitCache": true,
   "watchdog": {
     "placement": "cloud-routine",
     "thresholdMinutes": 30,

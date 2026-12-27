@@ -21,7 +21,7 @@ homeactions does not install, isolate, update or watch that other runner: the ho
 
 {{/if}}## Hook messages: `{{derived.banner}} …`
 
-Every job prints a banner at "Set up runner" (`{{derived.banner}} job-started v<N> OK …`) and a summary at the end (`job-completed v<N>: reaped …, wiped …, pressure …, swap … MB`). A line starting `::error::{{derived.banner}}` failed the job **before any step ran**: nothing of your code executed.
+Every job prints a banner at "Set up runner" (`{{derived.banner}} job-started v<N> OK …`) and a summary at the end (`job-completed v<N>: reaped …, wiped …, pressure …, swap … MB`).{{#if derived.gitCache}} With the git cache on, the banner ends `git cache seeded` when the checkout will download only what is new, and the summary says `git cache stored` when the job's history was kept for the next one. The cache is `{{derived.cacheDir}}/git`; delete it while no job runs to start over.{{/if}} A line starting `::error::{{derived.banner}}` failed the job **before any step ran**: nothing of your code executed.
 
 | Message (start) | Meaning | What to do |
 |---|---|---|
@@ -37,6 +37,7 @@ Every job prints a banner at "Set up runner" (`{{derived.banner}} job-started v<
 | `yielding to …` / `run budget of …s spent; starting anyway …` / `co-tenant signal became …` | The job waited for another workload on the machine (bounded, fail-open). | Nothing; frequent long yields mean the machine is over-shared. |
 | `listener check UNREADABLE` | No `lsof`/`ss` to verify listeners. | Install the tool, or accept the warning. |
 | `workspace … not wiped` / `… is a symlink; not wiped` | A cleanup target was outside the runner directory, so it was left alone. | Check the runner's work directory setting. |
+| `git cache … failed its check; deleted` | The kept copy of the repository's git objects was damaged (a full disk, a killed job). It was removed, and this job downloads everything. | Nothing: the next job with full history refills it. If it repeats, check free disk. |
 
 The exact wording of each hook check, with more detail, is in the homeactions skill's `references/troubleshooting.md`.
 

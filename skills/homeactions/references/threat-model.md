@@ -18,7 +18,7 @@ Read this before recommending a self-hosted runner, and summarise it in the plan
 | Your files and other users' files | dedicated non-admin CI user; deny-read on other admins' homes; checked before every job | a kernel or privilege-escalation bug; files you made world-readable yourself |
 | Your local network and local services | per-user network rules: loopback only on the tenant's ports, DNS, internet; private ranges blocked; probed before every job | services reachable over the internet; rules not loaded (the job then fails, it does not run unprotected); a connection that gets through loaded rules now and then (seen at job start, cause unknown; the job starts with a warning), so this is not an airtight barrier |
 | Admin rights | the CI user is not admin, has no sudo, no secure token; the hooks and runner env are root-owned and immutable | a local privilege-escalation vulnerability in the OS |
-| The next job | workspace wiped, every tenant process reaped, IPC freed at job end | the shared package store and tool cache persist and could be poisoned by a malicious job |
+| The next job | workspace wiped, every tenant process reaped, IPC freed at job end | the shared package store and tool cache persist and could be poisoned by a malicious job; with `gitCache: true` so does the git object cache, which the next job's checkout reads files from |
 | Your time and CPU | caps, nice, idle I/O, disk floor, co-tenant yielding | contention still happens; caps reduce it |
 
 **Isolation is one-way.** The CI user cannot reach you; you (an admin) can still read, stop and inspect everything the CI user does.

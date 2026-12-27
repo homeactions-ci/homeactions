@@ -1,7 +1,8 @@
 #!/bin/bash
 # ACTIONS_RUNNER_HOOK_JOB_COMPLETED for runner {{tenant.runnerName}} (tenant {{tenant.name}}): record any
 # listener the job bound off loopback, reap everything the job left (Postgres first, by immediate
-# shutdown), free its SysV IPC, wipe the job's workspace and this user's /tmp entries, then fail if a
+# shutdown), free its SysV IPC, keep what the job fetched in the git cache, wipe the job's workspace and
+# this user's /tmp entries, then fail if a
 # listener was exposed off loopback (the firewall already drops inbound traffic to it).
 set +e; set -u -o pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -23,8 +24,10 @@ ipc_cleanup
 # 4. workspace wipe (the pnpm store, browser cache and _tool live outside it, so installs stay fast)
 ws="${GITHUB_WORKSPACE:-}"
 if [ -z "$ws" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then ws="$HA_WORK_DIR/${GITHUB_REPOSITORY##*/}/${GITHUB_REPOSITORY##*/}"; fi
+stored="$(git_cache_store "$ws" "${GITHUB_SERVER_URL:-}" "${GITHUB_REPOSITORY:-}")"
 wiped="$(workspace_wipe "$HA_WORK_DIR" "$ws")"
 [ -n "$wiped" ] || wiped=nothing
+if [ "$HA_GIT_CACHE" = 1 ]; then wiped="$wiped, git cache ${stored:-not updated}"; fi
 
 # 5. this user's /tmp entries
 tmp_cleanup
