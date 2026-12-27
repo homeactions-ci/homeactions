@@ -11,7 +11,7 @@ import { fixtureNames, rendered, tmp, IS_ROOT } from "./helpers.mjs";
 
 describe("job-started.sh step order", () => {
   for (const f of fixtureNames) {
-    test(`${f}: identity, wiring, isolation, co-tenant readability, leftovers, ports, disk, yield, banner`, () => {
+    test(`${f}: identity, wiring, isolation, co-tenant readability, leftovers, ports, disk, yield, git cache, banner`, () => {
       const text = rendered(f).text("host/hooks/job-started.sh");
       const code = text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
       const steps = [
@@ -29,6 +29,7 @@ describe("job-started.sh step order", () => {
         /tcp_listen_table \| listeners_on_ports "\$HA_PORTS"/,
         /disk_free_kb "\$HA_HOME"/,
         /^run_yield$/m,
+        /^seeded="\$\(git_cache_seed /m,
         /^hook_log "\$banner"$/m,
         /^exit 0$/m,
       ];
@@ -39,13 +40,13 @@ describe("job-started.sh step order", () => {
         assert.ok(m.index > at, `step ${re} is out of order`);
         at = m.index;
       }
-      const numbered = [...text.matchAll(/^# (\d)\. /gm)].map((m) => Number(m[1]));
-      assert.deepEqual(numbered, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      const numbered = [...text.matchAll(/^# (\d+)\. /gm)].map((m) => Number(m[1]));
+      assert.deepEqual(numbered, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     });
   }
   test("job-completed.sh records exposure before reaping and fails on it only after the banner", () => {
     const code = rendered("two-tenant-mac.json").text("host/hooks/job-completed.sh").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-    const order = [/own_tcp_listeners/, /^reap_strays job-completed$/m, /^ipc_cleanup$/m, /workspace_wipe/, /^tmp_cleanup$/m, /hook_log "job-completed/, /bound off loopback/];
+    const order = [/own_tcp_listeners/, /^reap_strays job-completed$/m, /^ipc_cleanup$/m, /git_cache_store/, /workspace_wipe/, /^tmp_cleanup$/m, /hook_log "job-completed/, /bound off loopback/];
     let at = -1;
     for (const re of order) {
       const m = re.exec(code);
@@ -77,7 +78,7 @@ function sandbox(fixture, o = {}) {
     conf,
     r.text("host/conf/tenant.conf") +
       `\n# test overrides\nHA_RUNNER_DIR="${P("runner")}"; HA_WORK_DIR="${P("work")}"; HA_HOOKS_DIR="${P("hooks")}"; HA_ROOT_DIR="${P("root")}"; HA_CONF_FILE="${conf}"\n` +
-      `HA_FORBIDDEN_READ="${P("forbidden")}"; HA_YIELD_STATE_DIR="${P("state")}"; HA_HOME="${sb}"; HA_PROBES="${o.probes ?? "127.0.0.1:1"}"\n` +
+      `HA_FORBIDDEN_READ="${P("forbidden")}"; HA_YIELD_STATE_DIR="${P("state")}"; HA_HOME="${sb}"; HA_PROBES="${o.probes ?? "127.0.0.1:1"}"; HA_GIT_CACHE_DIR="${sb}/git-cache"\n` +
       (r.profile.cotenant.mode === "marker-dir" ? `HA_COTENANT_MARKER_DIR="${P("markers")}"\n` : "") +
       (r.profile.cotenant.mode === "command" ? `HA_COTENANT_COMMAND="${o.command ?? check}"\n` : "") +
       (o.conf ?? ""),
@@ -128,7 +129,8 @@ describe("job-started.sh end to end (sandboxed)", { skip: IS_ROOT && "permission
       const r = s.started();
       assert.equal(r.status, 0, r.out);
       const workers = rendered(f).profile.cotenant.workerProbe ? ", cotenant-workers \\d+" : "";
-      assert.match(r.out, new RegExp(`^${esc(s.banner)} job-started v1 OK: reaped 0, yielded 0s, free 100 GB, swap 0 MB, pressure 1, load 0\\.50${workers}\\n$`));
+      const cache = rendered(f).profile.gitCache ? ", git cache not used" : "";
+      assert.match(r.out, new RegExp(`^${esc(s.banner)} job-started v1 OK: reaped 0, yielded 0s, free 100 GB, swap 0 MB, pressure 1, load 0\\.50${workers}${cache}\\n$`));
     });
   }
   test("a live co-tenant marker is yielded to, out of the run's budget, then fail-open", () => {
@@ -204,9 +206,34 @@ describe("job-completed.sh end to end (sandboxed)", { skip: IS_ROOT && "permissi
     work(s);
     const r = s.completed({ GITHUB_WORKSPACE: path.join(s.P("work"), "app/app") });
     assert.equal(r.status, 0, r.out);
-    assert.match(r.out, new RegExp(`job-completed v1: reaped 0, wiped ${esc(path.join(s.P("work"), "app"))}, pressure 1, swap 0 MB\\n$`));
+    assert.match(r.out, new RegExp(`job-completed v1: reaped 0, wiped ${esc(path.join(s.P("work"), "app"))}, git cache not updated, pressure 1, swap 0 MB\\n$`));
     assert.deepEqual(readdirSync(path.join(s.P("work"), "app")), []);
     assert.ok(existsSync(path.join(s.P("work"), "_tool/node/24.10.0")));
+  });
+  test("git cache: what one job fetched is kept before the wipe, and the next job's workspace starts from it", { skip: spawnSync("/bin/sh", ["-c", "command -v git"]).status !== 0 && "git is not installed" }, () => {
+    const s = sandbox("two-tenant-mac.json");
+    const ws = path.join(s.P("work"), "app/app");
+    const git = (args, cwd) => spawnSync("git", args, { cwd, encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: "/tmp", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
+    const src = path.join(s.sb, "src");
+    mkdirSync(src);
+    mkdirSync(ws, { recursive: true });
+    for (const [args, cwd] of [
+      [["-c", "init.defaultBranch=main", "init", "-q"], src],
+      [["commit", "-q", "--allow-empty", "-m", "one"], src],
+      [["-c", "init.defaultBranch=main", "init", "-q"], ws],
+      [["remote", "add", "origin", "https://git.example/example-org/app"], ws],
+      [["fetch", "-q", `file://${src}`, "+refs/heads/*:refs/remotes/origin/*"], ws],
+    ]) assert.equal(git(args, cwd).status, 0, args.join(" "));
+    const env = { GITHUB_WORKSPACE: ws, GITHUB_SERVER_URL: "https://git.example", GITHUB_REPOSITORY: "example-org/app" };
+    const done = s.completed(env);
+    assert.equal(done.status, 0, done.out);
+    assert.match(done.out, /wiped .*, git cache stored, pressure 1/);
+    assert.deepEqual(readdirSync(path.join(s.P("work"), "app")), []);
+    const next = s.started(env);
+    assert.equal(next.status, 0, next.out);
+    assert.match(next.out, /, git cache seeded\n$/);
+    assert.equal(git(["cat-file", "-e", git(["rev-parse", "HEAD"], src).stdout.trim()], ws).status, 0, "the first job's commit is readable in the new workspace");
+    assert.equal(git(["for-each-ref"], ws).stdout, "", "and the workspace has no ref of its own yet: the job's fetch makes them");
   });
   test("falls back to GITHUB_REPOSITORY when GITHUB_WORKSPACE is unset", () => {
     const s = sandbox("two-tenant-mac.json");

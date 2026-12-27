@@ -288,6 +288,79 @@ workspace_wipe() {
   return 0
 }
 
+# ── git object cache (HA_GIT_CACHE=1) ───────────────────────────────────────────────────────────
+# The workspace is wiped after every job, so a checkout with history downloads the whole repository
+# every time. The cache is a bare repository under the cache directory, beside the package store and
+# with the same standing: a job can poison it for the next one. No hook talks to the network: the cache
+# is filled from what a job fetched, and a later job's own fetch downloads only what is new.
+# The hooks' own git ignores the user and system configuration, which a job can write.
+ha_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git "$@"; }
+# git_cache_path <server_url> <owner/repo>: the cache repository of that remote. Returns 1 when either
+# part is not a plain name (a host with a port, a path with dots), so nothing odd becomes a directory.
+git_cache_path() {
+  local host slug="$2"
+  host="${1#*://}"; host="${host%%/*}"
+  [ -n "${HA_GIT_CACHE_DIR:-}" ] || return 1
+  case "$host" in ''|.*|*..*|*[!A-Za-z0-9.-]*) return 1 ;; esac
+  case "$slug" in */*/*|/*|*/|.*|*/.*|*..*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+  printf '%s/%s/%s.git\n' "$HA_GIT_CACHE_DIR" "$host" "$slug"
+}
+# git_cache_seed <workspace> <server_url> <owner/repo>: make the empty workspace a repository that
+# borrows the cache's objects, in the one state actions/checkout keeps instead of deleting: origin is
+# the URL it compares, and HEAD is detached on an empty commit so its clean and reset succeed. Its
+# fetch then counts the cache's refs as held. A cache that fails the connectivity check is deleted
+# here, because a job that borrows a broken one fails at checkout with no way back. Prints "seeded";
+# on anything unexpected the workspace is left as a checkout with no cache would find it.
+git_cache_seed() {
+  local ws="$1" url="${2%/}/$3" cache tree commit
+  [ "${HA_GIT_CACHE:-0}" = 1 ] && [ -n "$ws" ] && command -v git >/dev/null 2>&1 || return 0
+  cache="$(git_cache_path "$2" "$3")" || return 0
+  [ -d "$cache/objects" ] || return 0
+  case "$ws" in "$HA_WORK_DIR"/*/*) ;; *) return 0 ;; esac
+  if ! ha_git -C "$cache" fsck --connectivity-only --no-dangling >/dev/null 2>&1; then
+    hook_warn "git cache $cache failed its check; deleted (the next job with full history refills it)"
+    case "$cache" in "$HA_GIT_CACHE_DIR"/*/*/*.git) rm -rf "$cache" ;; esac
+    return 0
+  fi
+  mkdir -p "$ws" 2>/dev/null || return 0
+  [ -z "$(ls -A "$ws" 2>/dev/null)" ] || return 0
+  if ! (
+    cd "$ws" || exit 1
+    ha_git -c init.defaultBranch=main init -q . || exit 1
+    ha_git remote add origin "$url" || exit 1
+    printf '%s\n' "$cache/objects" > .git/objects/info/alternates || exit 1
+    tree="$(ha_git mktree </dev/null)" || exit 1
+    commit="$(GIT_AUTHOR_NAME=homeactions GIT_AUTHOR_EMAIL=homeactions@localhost GIT_COMMITTER_NAME=homeactions GIT_COMMITTER_EMAIL=homeactions@localhost \
+      ha_git commit-tree "$tree" -m 'homeactions: empty commit the checkout starts from' </dev/null)" || exit 1
+    ha_git update-ref --no-deref HEAD "$commit"
+  ) >/dev/null 2>&1; then
+    rm -rf "${ws:?}/.git"
+    return 1
+  fi
+  echo seeded
+}
+# git_cache_store <workspace> <server_url> <owner/repo>: copy what the job fetched into the cache, before
+# the workspace is wiped. Local only. Skipped unless the workspace is a full clone of that same remote:
+# a fetch from a shallow or partial (filtered) clone would leave the cache shallow, or holding commits
+# whose files it lacks, and every later job would borrow that. Prints "stored".
+git_cache_store() {
+  local ws="$1" url="${2%/}/$3" cache
+  [ "${HA_GIT_CACHE:-0}" = 1 ] && [ -n "$ws" ] && command -v git >/dev/null 2>&1 || return 0
+  cache="$(git_cache_path "$2" "$3")" || return 0
+  [ -d "$ws/.git" ] || return 0
+  [ "$(ha_git -C "$ws" config --local --get remote.origin.url 2>/dev/null)" = "$url" ] || return 0
+  [ "$(ha_git -C "$ws" rev-parse --is-shallow-repository 2>/dev/null)" = false ] || return 0
+  [ -z "$(ha_git -C "$ws" config --local --get-regexp '^(remote\..*\.(promisor|partialclonefilter)|extensions\.partialclone)$' 2>/dev/null)" ] || return 0
+  [ -n "$(ha_git -C "$ws" for-each-ref --count=1 refs/remotes/origin 2>/dev/null)" ] || return 0
+  if [ ! -d "$cache/objects" ]; then
+    mkdir -p "$cache" 2>/dev/null && ha_git init -q --bare "$cache" >/dev/null 2>&1 || return 1
+    ha_git -C "$cache" config gc.autoDetach false
+  fi
+  ha_git -C "$cache" fetch -q --no-tags "$ws" '+refs/remotes/origin/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' >/dev/null 2>&1 || return 1
+  ha_git -C "$cache" gc --auto --quiet >/dev/null 2>&1
+  echo stored
+}
+
 # ── listeners ───────────────────────────────────────────────────────────────────────────────────
 # tcp_listen_table: every user's listening TCP sockets. macOS `netstat -an -p tcp`; Linux `ss -ltnH`
 # (or `netstat -ltn`).

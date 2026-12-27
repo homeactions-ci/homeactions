@@ -14,6 +14,7 @@ What keeps CI jobs away from the rest of the machine, and what does not. The own
 | **Network** | a pf anchor where **every** rule carries `user <tenant>`: loopback only on the tenant's own ports, DNS, the internet; private ranges and other loopback ports blocked | nftables rules matched on `meta skuid <uid>`, same policy | `isolation.network`, `privateRanges`, `ports[]` |
 | **Checked before every job** | the job-started hook connects to each `probeTargets` entry and fails the job if one is reachable (a target that connects is tried 3 more times, 2 s apart: every try must connect to fail the job, otherwise it starts with a warning), reads each `forbiddenReadPaths` entry and fails if any is readable, and checks the ports it needs are free | same | `isolation.probeTargets` |
 | **Clean slate per job** | the job-completed hook wipes the job workspace, kills every process of the tenant UID (services first, gently), and frees the tenant's SysV IPC | same | — |
+| **Checkouts that download only what is new** (`gitCache: true`, off by default) | the job-completed hook copies what the job fetched into a bare repository under the cache directory before the wipe; the job-started hook makes the empty workspace borrow it, so the checkout's own fetch skips what is already there. The hooks never use the network, and never copy from a shallow or partial clone | same | — |
 | **No indexing storms** | runner, temp and cache directories end in `.noindex` so Spotlight skips them (no `mdutil`, which is machine-wide and needs root) | n/a | — |
 | **Resource caps** | `nice`, open-file limit, CPU caps for builds and test workers, a disk floor, co-tenant yielding | same, plus idle I/O class | `caps.*`, `diskFloorGb`, `cotenant.*` |
 
@@ -28,7 +29,7 @@ The CI user cannot read your files, reach your local network or your other servi
 - **CPU, memory and disk are shared.** Caps and yielding reduce contention; they do not remove it. A machine you also work on will feel CI.
 - **The internet.** Jobs can reach the internet (they must, to fetch dependencies). Anything a job can read, it can send out.
 - **The job's GitHub token and any secrets passed to the job.** A PR from anyone with write access runs code that sees them. That is why the default is no secrets on self-hosted (`threat-model.md`).
-- **Everything the CI user owns**: its caches, its package store, its built services. One job can poison the next job's cache. The workspace wipe narrows this; the shared store remains.
+- **Everything the CI user owns**: its caches, its package store, its built services. One job can poison the next job's cache. The workspace wipe narrows this; the shared store remains, and so does the git object cache when `gitCache` is on.
 
 ## Network isolation off
 

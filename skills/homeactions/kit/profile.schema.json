@@ -168,6 +168,7 @@
       }
     },
     "diskFloorGb": { "type": "integer", "minimum": 1 },
+    "gitCache": { "type": "boolean", "description": "Keep the repository's git objects between jobs, in a bare repository under the cache directory, so a checkout with history downloads only what is new. The hooks fill it from what a job fetched and never use the network. Like the package store, a job can poison it for the next job. Default false." },
     "maintenance": {
       "type": "object",
       "additionalProperties": false,
