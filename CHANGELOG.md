@@ -4,6 +4,8 @@ All notable changes to homeactions are recorded here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-27
+
 ### Added
 - **Git object cache:** the optional profile field `gitCache` (default `false`) keeps the repository's git objects between jobs. The workspace is still wiped after every job, but a checkout with history (`fetch-depth: 0`) no longer downloads the whole repository each time: the job-completed hook copies what the job fetched into a bare repository under the cache directory, and the job-started hook makes the next empty workspace borrow it, so `actions/checkout` fetches only what is new. The hooks never use the network and never copy from a shallow or partial clone, and a cache that fails its connectivity check is deleted before a job can use it. Like the package store, a job can poison the cache for the next job (see the threat model), which is why it is off unless you ask. It applies to `actions/checkout` on the workspace root over HTTPS with `clean` left on; any other checkout runs as before. Set the field, re-render and reinstall the kit (`provision.sh install`).
 
